@@ -1,7 +1,92 @@
 <!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Fifteen Knights</title>
+	<link rel="stylesheet" href="style.css">
+	<script src="main.js" defer></script>
+</head>
 <body>
-	<script src="main.js"></script>
-	<table id="board">
-	</table>
-	<button id="scramble" onclick="scramble(10000)">Scramble</button>
+	<main class="app">
+		<header class="header">
+			<h1>Fifteen Knights</h1>
+			<button type="button" id="help-open" class="btn btn--small">Help</button>
+		</header>
+
+		<div class="meta" aria-live="polite">
+			<span>Moves: <span id="move-count" class="num">0</span></span>
+			<span id="solved-status" class="solved" hidden></span>
+		</div>
+
+		<div
+			id="board"
+			class="board"
+			role="grid"
+			aria-label="Fifteen Knights board"
+		></div>
+
+		<div class="controls" aria-label="Game controls">
+			<button type="button" id="scramble-btn" class="btn">Scramble</button>
+			<button type="button" id="undo-btn" class="btn" disabled title="Undo (Ctrl/Cmd+Z)">Undo</button>
+			<button type="button" id="redo-btn" class="btn" disabled title="Redo (Ctrl/Cmd+Shift+Z)">Redo</button>
+			<button type="button" id="reset-btn" class="btn">Reset</button>
+		</div>
+
+		<form id="size-form" class="size-form" aria-label="Board size">
+			<label for="width-input">Size:</label>
+			<input
+				id="width-input"
+				type="number"
+				min="3"
+				max="12"
+				inputmode="numeric"
+				value="4"
+				aria-label="Board width"
+			>
+			<span aria-hidden="true">&times;</span>
+			<input
+				id="height-input"
+				type="number"
+				min="3"
+				max="12"
+				inputmode="numeric"
+				value="4"
+				aria-label="Board height"
+			>
+		</form>
+	</main>
+
+	<dialog id="help-dialog" class="dialog" aria-labelledby="help-title">
+		<div class="dialog-header">
+			<h2 id="help-title">Fifteen Knights</h2>
+			<button type="button" id="help-close" class="btn btn--small" aria-label="Close help">&times;</button>
+		</div>
+		<div class="dialog-body">
+			<p>
+				Like a 15-puzzle, put the tiles in order (<code>1, 2, 3, &hellip;</code>)
+				with the empty space in the bottom-right corner&mdash;except tiles jump
+				into the empty space by a <strong>knight&rsquo;s move</strong>
+				(2 squares in one direction, 1 in the other).
+			</p>
+			<ul>
+				<li>Shaded squares are legal moves.</li>
+				<li>A faint dot in a tile&rsquo;s corner means it is in its solved spot.</li>
+				<li><kbd>Ctrl</kbd>/<kbd>&#8984;</kbd>+<kbd>Z</kbd> to undo, <kbd>Ctrl</kbd>/<kbd>&#8984;</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> (or <kbd>Ctrl</kbd>+<kbd>Y</kbd>) to redo.</li>
+				<li>Board dimensions sync to the URL (e.g. <code>?width=5&amp;height=3</code>).</li>
+			</ul>
+			<p>
+				<strong>History &amp; solving:</strong>
+				Javier Santos (<em>el 8 tumbado</em>) noted on the
+				<a href="https://twistypuzzles.com/forum/viewtopic.php?p=431037#p431037" target="_blank" rel="noopener noreferrer">TwistyPuzzles forum</a>
+				that this puzzle goes back to Henry Dudeney&rsquo;s <em>The Mandarin&rsquo;s Puzzle</em>
+				(Problem 342 in <em>Amusements in Mathematics</em>) and an Atari game.
+				Rodolfo Valeiras wrote a
+				<a href="http://rodoval.com/heureka/manda/" target="_blank" rel="noopener noreferrer">graph-based solving guide (Spanish)</a>
+				and a <a href="http://rodoval.com/heureka/manhla/" target="_blank" rel="noopener noreferrer">companion program</a>
+				(noting that smaller boards like 4&times;4 have trickier graphs).
+			</p>
+		</div>
+	</dialog>
 </body>
+</html>
