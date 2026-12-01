@@ -1,31 +1,33 @@
 (() => {
 	'use strict';
 
-	const DEFAULT_WIDTH = 4;
-	const DEFAULT_HEIGHT = 4;
-	const MIN_SIZE = 3;
-	const MAX_SIZE = 12;
+	const {
+		DEFAULT_WIDTH,
+		DEFAULT_HEIGHT,
+		clampSize,
+		createSolvedTiles,
+		getLegalMoves,
+		isLegalMove,
+		isSolved,
+		swapWithEmpty,
+		scrambleBoard,
+		validateSavedState,
+	} = window.FifteenKnightsPuzzle;
 
-	const KNIGHT_DELTAS = [
-		[-2, -1],
-		[-2, 1],
-		[-1, 2],
-		[1, 2],
-		[2, 1],
-		[2, -1],
-		[1, -2],
-		[-1, -2],
-	];
+	const STORAGE_KEY = 'fifteen-knights-state-v1';
 
 	const state = {
 		rows: DEFAULT_HEIGHT,
 		cols: DEFAULT_WIDTH,
 		tiles: [],
+		initialTiles: [],
 		emptyIndex: 0,
 		undoStack: [],
 		redoStack: [],
 		hasScrambled: false,
 		isWon: false,
+		lastMovedIndex: -1,
+		focusIndex: 0,
 		tileEls: [],
 	};
 
@@ -36,6 +38,7 @@
 		scrambleBtn: document.getElementById('scramble-btn'),
 		undoBtn: document.getElementById('undo-btn'),
 		redoBtn: document.getElementById('redo-btn'),
+		restartBtn: document.getElementById('restart-btn'),
 		resetBtn: document.getElementById('reset-btn'),
 		sizeForm: document.getElementById('size-form'),
 		widthInput: document.getElementById('width-input'),
@@ -45,71 +48,65 @@
 		helpClose: document.getElementById('help-close'),
 	};
 
-	function clampSize(value, fallback) {
-		const parsed = Number.parseInt(value, 10);
-		if (!Number.isFinite(parsed)) {
-			return fallback;
-		}
-		return Math.min(MAX_SIZE, Math.max(MIN_SIZE, parsed));
+	function getDefaultFocusIndex() {
+		const moves = getLegalMoves(state.emptyIndex, state.rows, state.cols);
+		return moves.length > 0 ? moves[0] : 0;
 	}
 
-	function getLegalMoves(fromIndex) {
-		const row = Math.floor(fromIndex / state.cols);
-		const col = fromIndex % state.cols;
-		const moves = [];
+	function isGameInProgress() {
+		return state.hasScrambled && !state.isWon && state.undoStack.length > 0;
+	}
 
-		for (let i = 0; i < KNIGHT_DELTAS.length; i++) {
-			const nextRow = row + KNIGHT_DELTAS[i][0];
-			const nextCol = col + KNIGHT_DELTAS[i][1];
-			if (nextRow >= 0 && nextRow < state.rows && nextCol >= 0 && nextCol < state.cols) {
-				moves.push(nextRow * state.cols + nextCol);
+	function canRestart() {
+		return (
+			state.hasScrambled &&
+			(state.undoStack.length > 0 || state.redoStack.length > 0)
+		);
+	}
+
+	function saveState() {
+		try {
+			const payload = {
+				rows: state.rows,
+				cols: state.cols,
+				tiles: state.tiles,
+				initialTiles: state.initialTiles,
+				emptyIndex: state.emptyIndex,
+				undoStack: state.undoStack,
+				redoStack: state.redoStack,
+				hasScrambled: state.hasScrambled,
+				isWon: state.isWon,
+				lastMovedIndex: state.lastMovedIndex,
+			};
+			window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+		} catch {
+			// Ignore storage failures (e.g., private browsing or quota exceeded).
+		}
+	}
+
+	function loadSavedState() {
+		try {
+			const raw = window.localStorage.getItem(STORAGE_KEY);
+			if (!raw) {
+				return null;
 			}
+			return validateSavedState(JSON.parse(raw));
+		} catch {
+			return null;
 		}
-
-		return moves;
-	}
-
-	function isLegalMove(tileIndex) {
-		const r1 = Math.floor(tileIndex / state.cols);
-		const c1 = tileIndex % state.cols;
-		const r2 = Math.floor(state.emptyIndex / state.cols);
-		const c2 = state.emptyIndex % state.cols;
-		const dr = Math.abs(r1 - r2);
-		const dc = Math.abs(c1 - c2);
-		return (dr === 1 && dc === 2) || (dr === 2 && dc === 1);
-	}
-
-	function isSolved() {
-		const total = state.tiles.length;
-		if (state.tiles[total - 1] !== 0) {
-			return false;
-		}
-		for (let i = 0; i < total - 1; i++) {
-			if (state.tiles[i] !== i + 1) {
-				return false;
-			}
-		}
-		return true;
-	}
-
-	function swapWithEmpty(tileIndex) {
-		state.tiles[state.emptyIndex] = state.tiles[tileIndex];
-		state.tiles[tileIndex] = 0;
-		state.emptyIndex = tileIndex;
 	}
 
 	function resetBoardState() {
-		const total = state.rows * state.cols;
-		state.tiles = new Array(total);
-		for (let i = 0; i < total - 1; i++) {
-			state.tiles[i] = i + 1;
-		}
-		state.tiles[total - 1] = 0;
-		state.emptyIndex = total - 1;
+		const solved = createSolvedTiles(state.rows, state.cols);
+		state.tiles = solved;
+		state.initialTiles = solved.slice();
+		state.emptyIndex = solved.length - 1;
 		state.undoStack = [];
 		state.redoStack = [];
 		state.hasScrambled = false;
 		state.isWon = false;
+		state.lastMovedIndex = -1;
+		state.focusIndex = getDefaultFocusIndex();
 	}
 
 	function syncUrlParams() {
@@ -149,21 +146,46 @@
 		els.board.replaceChildren(fragment);
 	}
 
-	function render() {
-		const legalSet = new Set(getLegalMoves(state.emptyIndex));
+	function updateRovingTabIndex(nextIndex) {
+		const total = state.tileEls.length;
+		if (total === 0) {
+			return;
+		}
+		const clamped = Math.min(total - 1, Math.max(0, nextIndex));
+		const prevEl = state.tileEls[state.focusIndex];
+		if (prevEl) {
+			prevEl.tabIndex = -1;
+		}
+		state.focusIndex = clamped;
+		const nextEl = state.tileEls[state.focusIndex];
+		if (nextEl) {
+			nextEl.tabIndex = 0;
+		}
+	}
 
-		for (let i = 0; i < state.tiles.length; i++) {
+	function render() {
+		const legalSet = new Set(
+			getLegalMoves(state.emptyIndex, state.rows, state.cols),
+		);
+		const total = state.tiles.length;
+		if (state.focusIndex < 0 || state.focusIndex >= total) {
+			state.focusIndex = getDefaultFocusIndex();
+		}
+
+		for (let i = 0; i < total; i++) {
 			const val = state.tiles[i];
 			const tileEl = state.tileEls[i];
 			const isEmpty = val === 0;
 			const isMovable = !isEmpty && legalSet.has(i);
 			const isHome = !isEmpty && val === i + 1;
+			const isLastMoved = !isEmpty && i === state.lastMovedIndex;
 
 			tileEl.textContent = isEmpty ? '' : String(val);
 			tileEl.classList.toggle('tile--empty', isEmpty);
 			tileEl.classList.toggle('tile--movable', isMovable);
 			tileEl.classList.toggle('tile--home', isHome);
-			tileEl.tabIndex = isMovable ? 0 : -1;
+			tileEl.classList.toggle('tile--last-moved', isLastMoved);
+			tileEl.tabIndex = i === state.focusIndex ? 0 : -1;
 			tileEl.setAttribute('aria-disabled', String(!isMovable));
 
 			if (isEmpty) {
@@ -179,6 +201,7 @@
 		els.moveCount.textContent = String(moveCount);
 		els.undoBtn.disabled = state.undoStack.length === 0;
 		els.redoBtn.disabled = state.redoStack.length === 0;
+		els.restartBtn.disabled = !canRestart();
 
 		els.board.classList.toggle('board--solved', state.isWon);
 		els.solvedStatus.hidden = !state.isWon;
@@ -199,77 +222,136 @@
 			syncUrlParams();
 		}
 		render();
+		saveState();
 	}
 
-	function performPlayerMove(tileIndex) {
-		if (!isLegalMove(tileIndex)) {
+	function restoreSavedGame(saved, updateUrl) {
+		state.rows = saved.rows;
+		state.cols = saved.cols;
+		state.tiles = saved.tiles;
+		state.initialTiles = saved.initialTiles;
+		state.emptyIndex = saved.emptyIndex;
+		state.undoStack = saved.undoStack;
+		state.redoStack = saved.redoStack;
+		state.hasScrambled = saved.hasScrambled;
+		state.isWon = saved.isWon;
+		state.lastMovedIndex = saved.lastMovedIndex;
+		state.focusIndex = getDefaultFocusIndex();
+
+		buildBoardDom();
+		syncSizeControls();
+		if (updateUrl) {
+			syncUrlParams();
+		}
+		render();
+	}
+
+	function performPlayerMove(tileIndex, preserveKeyboardFocus = false) {
+		if (!isLegalMove(tileIndex, state.emptyIndex, state.rows, state.cols)) {
 			return;
 		}
 		const prevEmpty = state.emptyIndex;
-		swapWithEmpty(tileIndex);
+		state.emptyIndex = swapWithEmpty(state.tiles, state.emptyIndex, tileIndex);
 		state.undoStack.push(prevEmpty);
 		state.redoStack = [];
-		state.isWon = state.hasScrambled && isSolved();
+		state.isWon = state.hasScrambled && isSolved(state.tiles);
+		state.lastMovedIndex = prevEmpty;
+		state.focusIndex = prevEmpty;
 		render();
+		if (preserveKeyboardFocus && state.tileEls[state.focusIndex]) {
+			state.tileEls[state.focusIndex].focus({ preventScroll: true });
+		}
+		saveState();
 	}
 
 	function undo() {
 		if (state.undoStack.length === 0) {
 			return;
 		}
+		const prevEmpty = state.emptyIndex;
 		const targetIndex = state.undoStack.pop();
-		state.redoStack.push(state.emptyIndex);
-		swapWithEmpty(targetIndex);
-		state.isWon = state.hasScrambled && isSolved();
+		state.redoStack.push(prevEmpty);
+		state.emptyIndex = swapWithEmpty(
+			state.tiles,
+			state.emptyIndex,
+			targetIndex,
+		);
+		state.isWon = state.hasScrambled && isSolved(state.tiles);
+		state.lastMovedIndex = prevEmpty;
 		render();
+		saveState();
 	}
 
 	function redo() {
 		if (state.redoStack.length === 0) {
 			return;
 		}
+		const prevEmpty = state.emptyIndex;
 		const targetIndex = state.redoStack.pop();
-		state.undoStack.push(state.emptyIndex);
-		swapWithEmpty(targetIndex);
-		state.isWon = state.hasScrambled && isSolved();
+		state.undoStack.push(prevEmpty);
+		state.emptyIndex = swapWithEmpty(
+			state.tiles,
+			state.emptyIndex,
+			targetIndex,
+		);
+		state.isWon = state.hasScrambled && isSolved(state.tiles);
+		state.lastMovedIndex = prevEmpty;
 		render();
+		saveState();
 	}
 
 	function scramble() {
-		const steps = Math.max(400, state.rows * state.cols * 40);
-		let prevEmpty = -1;
-
-		function stepRandom() {
-			const moves = getLegalMoves(state.emptyIndex);
-			if (moves.length === 0) {
-				return;
-			}
-			const candidates =
-				moves.length > 1 ? moves.filter((m) => m !== prevEmpty) : moves;
-			const next = candidates[Math.floor(Math.random() * candidates.length)];
-			prevEmpty = state.emptyIndex;
-			swapWithEmpty(next);
+		if (
+			isGameInProgress() &&
+			!window.confirm('Discard your current game and start a new scramble?')
+		) {
+			return;
 		}
-
-		for (let i = 0; i < steps; i++) {
-			stepRandom();
-		}
-
-		// Ensure a scramble doesn't accidentally finish on the solved board.
-		for (let attempt = 0; attempt < 10 && isSolved(); attempt++) {
-			stepRandom();
-		}
-
+		const { tiles, emptyIndex } = scrambleBoard(state.rows, state.cols);
+		state.tiles = tiles;
+		state.initialTiles = tiles.slice();
+		state.emptyIndex = emptyIndex;
 		state.undoStack = [];
 		state.redoStack = [];
-		state.hasScrambled = !isSolved();
+		state.hasScrambled = !isSolved(state.tiles);
 		state.isWon = false;
+		state.lastMovedIndex = -1;
+		state.focusIndex = getDefaultFocusIndex();
 		render();
+		saveState();
+	}
+
+	function restart() {
+		if (!canRestart()) {
+			return;
+		}
+		if (
+			isGameInProgress() &&
+			!window.confirm('Restart this scramble from the beginning?')
+		) {
+			return;
+		}
+		state.tiles = state.initialTiles.slice();
+		state.emptyIndex = state.tiles.indexOf(0);
+		state.undoStack = [];
+		state.redoStack = [];
+		state.isWon = false;
+		state.lastMovedIndex = -1;
+		state.focusIndex = getDefaultFocusIndex();
+		render();
+		saveState();
 	}
 
 	function reset() {
+		if (
+			isGameInProgress() &&
+			!window.confirm('Discard your current game and return to the solved board?')
+		) {
+			return;
+		}
 		resetBoardState();
 		render();
+		saveState();
 	}
 
 	function handleBoardClick(event) {
@@ -278,13 +360,72 @@
 			return;
 		}
 		const tileIndex = Number(tileEl.dataset.index);
-		performPlayerMove(tileIndex);
+		// event.detail === 0 indicates keyboard activation (Enter/Space).
+		performPlayerMove(tileIndex, event.detail === 0);
+	}
+
+	function handleBoardFocusIn(event) {
+		const tileEl = event.target.closest('.tile');
+		if (!tileEl || !els.board.contains(tileEl)) {
+			return;
+		}
+		updateRovingTabIndex(Number(tileEl.dataset.index));
+	}
+
+	function handleBoardKeydown(event) {
+		const tileEl = event.target.closest('.tile');
+		if (!tileEl || !els.board.contains(tileEl)) {
+			return;
+		}
+
+		const index = Number(tileEl.dataset.index);
+		const row = Math.floor(index / state.cols);
+		const col = index % state.cols;
+		let nextIndex = null;
+
+		switch (event.key) {
+			case 'ArrowUp':
+				if (row > 0) nextIndex = (row - 1) * state.cols + col;
+				else nextIndex = index;
+				break;
+			case 'ArrowDown':
+				if (row < state.rows - 1) nextIndex = (row + 1) * state.cols + col;
+				else nextIndex = index;
+				break;
+			case 'ArrowLeft':
+				if (col > 0) nextIndex = row * state.cols + (col - 1);
+				else nextIndex = index;
+				break;
+			case 'ArrowRight':
+				if (col < state.cols - 1) nextIndex = row * state.cols + (col + 1);
+				else nextIndex = index;
+				break;
+			case 'Home':
+				nextIndex = row * state.cols;
+				break;
+			case 'End':
+				nextIndex = row * state.cols + (state.cols - 1);
+				break;
+			default:
+				return;
+		}
+
+		event.preventDefault();
+		updateRovingTabIndex(nextIndex);
+		state.tileEls[state.focusIndex].focus({ preventScroll: true });
 	}
 
 	function applySizeInputs() {
 		const nextCols = clampSize(els.widthInput.value, state.cols);
 		const nextRows = clampSize(els.heightInput.value, state.rows);
 		if (nextCols !== state.cols || nextRows !== state.rows) {
+			if (
+				isGameInProgress() &&
+				!window.confirm('Change board size and discard your current game?')
+			) {
+				syncSizeControls();
+				return;
+			}
 			initGame(nextRows, nextCols, true);
 		} else {
 			syncSizeControls();
@@ -318,9 +459,12 @@
 
 	function bindEvents() {
 		els.board.addEventListener('click', handleBoardClick);
+		els.board.addEventListener('focusin', handleBoardFocusIn);
+		els.board.addEventListener('keydown', handleBoardKeydown);
 		els.scrambleBtn.addEventListener('click', scramble);
 		els.undoBtn.addEventListener('click', undo);
 		els.redoBtn.addEventListener('click', redo);
+		els.restartBtn.addEventListener('click', restart);
 		els.resetBtn.addEventListener('click', reset);
 
 		els.sizeForm.addEventListener('submit', (event) => {
@@ -342,9 +486,19 @@
 	}
 
 	const urlParams = new URLSearchParams(window.location.search);
+	const hasUrlSize = urlParams.has('width') || urlParams.has('height');
 	const initialCols = clampSize(urlParams.get('width'), DEFAULT_WIDTH);
 	const initialRows = clampSize(urlParams.get('height'), DEFAULT_HEIGHT);
 
 	bindEvents();
-	initGame(initialRows, initialCols, false);
+
+	const saved = loadSavedState();
+	if (
+		saved &&
+		(!hasUrlSize || (saved.rows === initialRows && saved.cols === initialCols))
+	) {
+		restoreSavedGame(saved, !hasUrlSize);
+	} else {
+		initGame(initialRows, initialCols, false);
+	}
 })();

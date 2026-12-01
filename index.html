@@ -4,7 +4,15 @@
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1">
 	<title>Fifteen Knights</title>
+	<meta name="description" content="A 15-puzzle variant where tiles jump into the empty space by a chess knight's move. Supports custom board sizes from 3×3 to 12×12.">
+	<meta property="og:type" content="website">
+	<meta property="og:title" content="Fifteen Knights">
+	<meta property="og:description" content="A 15-puzzle variant where tiles jump into the empty space by a chess knight's move.">
+	<meta property="og:url" content="https://joshmermelstein.com/fifteen_knights/">
+	<meta name="twitter:card" content="summary">
+	<link rel="icon" type="image/svg+xml" href="favicon.svg">
 	<link rel="stylesheet" href="style.css">
+	<script src="puzzle.js" defer></script>
 	<script src="main.js" defer></script>
 </head>
 <body>
@@ -22,7 +30,7 @@
 		<div
 			id="board"
 			class="board"
-			role="grid"
+			role="group"
 			aria-label="Fifteen Knights board"
 		></div>
 
@@ -30,7 +38,8 @@
 			<button type="button" id="scramble-btn" class="btn">Scramble</button>
 			<button type="button" id="undo-btn" class="btn" disabled title="Undo (Ctrl/Cmd+Z)">Undo</button>
 			<button type="button" id="redo-btn" class="btn" disabled title="Redo (Ctrl/Cmd+Shift+Z)">Redo</button>
-			<button type="button" id="reset-btn" class="btn">Reset</button>
+			<button type="button" id="restart-btn" class="btn" disabled title="Restart current scramble">Restart</button>
+			<button type="button" id="reset-btn" class="btn" title="Return to solved board">Reset</button>
 		</div>
 
 		<form id="size-form" class="size-form" aria-label="Board size">
@@ -72,8 +81,10 @@
 			<ul>
 				<li>Shaded squares are legal moves.</li>
 				<li>A faint dot in a tile&rsquo;s corner means it is in its solved spot.</li>
+				<li>Use <kbd>Arrow</kbd> keys to move around the board and <kbd>Enter</kbd>/<kbd>Space</kbd> to jump a tile.</li>
 				<li><kbd>Ctrl</kbd>/<kbd>&#8984;</kbd>+<kbd>Z</kbd> to undo, <kbd>Ctrl</kbd>/<kbd>&#8984;</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> (or <kbd>Ctrl</kbd>+<kbd>Y</kbd>) to redo.</li>
-				<li>Board dimensions sync to the URL (e.g. <code>?width=5&amp;height=3</code>).</li>
+				<li><strong>Restart</strong> returns to the start of your current scramble; <strong>Reset</strong> returns to the solved board.</li>
+				<li>Board dimensions sync to the URL (e.g. <code>?width=5&amp;height=3</code>). On a 3&times;3 board, the center tile can never move.</li>
 			</ul>
 			<p>
 				<strong>History &amp; solving:</strong>
